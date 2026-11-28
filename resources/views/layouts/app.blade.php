@@ -12,7 +12,8 @@
     <link href="https://fonts.bunny.net/css?family=figtree:400,500,600,700&display=swap"
           rel="stylesheet">
 
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <style>[x-cloak]{display:none !important}</style>
+    @vite(["resources/css/app.css", "resources/js/app.js"])
 </head>
 
 <body class="bg-slate-50 font-sans antialiased text-slate-800">
@@ -119,7 +120,7 @@
                     <a href="{{ route('inspections.index') }}"
                        @click="sidebarOpen = false"
                        class="flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition
-                       {{ request()->routeIs('inspections.*')
+                       {{ request()->routeIs('inspections.*') && ! (request()->routeIs('inspections.monthly') || request()->routeIs('inspections.yearly'))
                             ? 'bg-white text-[#17365D] shadow-lg'
                             : 'text-blue-100 hover:bg-white/10 hover:text-white' }}">
 
@@ -135,6 +136,83 @@
                         </svg>
 
                         <span>Inspeksi Gerai</span>
+                    </a>
+
+                    {{-- Rekap Bulanan --}}
+                    <a href="{{ route('inspections.monthly') }}"
+                       @click="sidebarOpen = false"
+                       class="flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition
+                       {{ (request()->routeIs('inspections.monthly') || request()->routeIs('inspections.yearly'))
+                            ? 'bg-white text-[#17365D] shadow-lg'
+                            : 'text-blue-100 hover:bg-white/10 hover:text-white' }}">
+
+                        <svg xmlns="http://www.w3.org/2000/svg"
+                             class="h-5 w-5 shrink-0"
+                             fill="none"
+                             viewBox="0 0 24 24"
+                             stroke="currentColor"
+                             stroke-width="1.8">
+                            <path stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                  d="M8 7V3m8 4V3M5 11h14M5 5h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2z"/>
+                        </svg>
+
+                        <span>Rekap Inspeksi</span>
+                    </a>
+
+                    {{-- Mitra --}}
+                    <a href="{{ route('partners.index') }}"
+                       @click="sidebarOpen = false"
+                       class="flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition
+                       {{ request()->routeIs('partners.*')
+                            ? 'bg-white text-[#17365D] shadow-lg'
+                            : 'text-blue-100 hover:bg-white/10 hover:text-white' }}">
+
+                        <svg xmlns="http://www.w3.org/2000/svg"
+                             class="h-5 w-5 shrink-0"
+                             fill="none"
+                             viewBox="0 0 24 24"
+                             stroke="currentColor"
+                             stroke-width="1.8">
+                            <path stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                  d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0H5m14 0h2M5 21H3m6-14h2m-2 4h2m2-4h2m-2 4h2m-4 10v-3h4v3"/>
+                        </svg>
+
+                        <span>Mitra</span>
+                    </a>
+
+                    {{-- Usulan Checklist --}}
+                    @php
+                        $pendingProposals = \App\Models\ChecklistProposal::where('status', 'menunggu')
+                            ->when(! Auth::user()->isAdmin(), fn ($q) => $q->where('proposed_by', Auth::id()))
+                            ->count();
+                    @endphp
+                    <a href="{{ route('checklist-proposals.index') }}"
+                       @click="sidebarOpen = false"
+                       class="flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition
+                       {{ request()->routeIs('checklist-proposals.*')
+                            ? 'bg-white text-[#17365D] shadow-lg'
+                            : 'text-blue-100 hover:bg-white/10 hover:text-white' }}">
+
+                        <svg xmlns="http://www.w3.org/2000/svg"
+                             class="h-5 w-5 shrink-0"
+                             fill="none"
+                             viewBox="0 0 24 24"
+                             stroke="currentColor"
+                             stroke-width="1.8">
+                            <path stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                  d="M9 12l2 2 4-4M7 20h10a2 2 0 002-2V6a2 2 0 00-2-2H7a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                        </svg>
+
+                        <span class="flex-1">Usulan Checklist</span>
+
+                        @if ($pendingProposals > 0)
+                            <span class="rounded-full bg-yellow-400 px-2 py-0.5 text-xs font-bold text-[#17365D]">
+                                {{ $pendingProposals }}
+                            </span>
+                        @endif
                     </a>
 
                     {{-- Log Aktivitas --}}

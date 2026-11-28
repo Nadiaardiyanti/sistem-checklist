@@ -8,6 +8,11 @@ use App\Models\InspectionChecklistItem;
 use App\Models\InspectionFinding;
 use App\Models\InspectionPhoto;
 use App\Models\InspectionSignature;
+use App\Models\Partner;
+use App\Support\Period;
+use App\Services\ChecklistTemplate;
+use Carbon\Carbon;
+use Illuminate\Validation\Rule;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -28,11 +33,116 @@ class InspectionController extends Controller
     /**
      * Form inspeksi baru.
      */
-    public function create()
+    public function create(Request $request)
     {
-        $checklist = config('inspection_checklist', []);
+        $periods = $this->availablePeriods();
 
-        return view('inspections.create', compact('checklist'));
+        $period = $request->query('period');
+        if (! array_key_exists((string) $period, $periods)) {
+            $period = array_key_first($periods);
+        }
+
+        // Hanya mitra yang kontraknya mencakup bulan terpilih dan tidak nonaktif.
+        $partners = Partner::query()
+            ->eligibleForPeriod($period)
+            ->orderBy('partner_name')
+            ->orderBy('brand')
+            ->get();
+
+        // Mitra yang sudah diinspeksi pada bulan itu: tidak bisa dipilih lagi.
+        $inspected = Inspection::where('period', $period)
+            ->whereNotNull('partner_id')
+            ->pluck('inspection_number', 'partner_id');
+
+        return view('inspections.create', compact('periods', 'period', 'partners', 'inspected'));
+    }
+
+    /**
+     * Pilihan bulan inspeksi: bulan ini dan 11 bulan sebelumnya (12 bulan terakhir),
+     * sehingga inspeksi yang terlambat dicatat tetap bisa diisi. Bulan depan tidak bisa dipilih.
+     *
+     * @return array<string, string> [YYYY-MM => label]
+     */
+    private function availablePeriods(): array
+    {
+        return Period::recent(12);
+    }
+
+    /**
+     * Rekap tahunan: status inspeksi 12 bulan untuk tiap mitra,
+     * menyesuaikan masa kontrak masing-masing.
+     */
+    public function yearly(Request $request)
+    {
+        $thisYear = (int) now()->format('Y');
+        $years = [$thisYear => $thisYear, $thisYear - 1 => $thisYear - 1];
+
+        $year = (int) $request->query('year', $thisYear);
+        if (! isset($years[$year])) {
+            $year = $thisYear;
+        }
+
+        $partners = Partner::query()
+            ->whereDate('contract_start', '<=', "{$year}-12-31")
+            ->whereDate('contract_end', '>=', "{$year}-01-01")
+            ->orderBy('partner_name')
+            ->orderBy('brand')
+            ->get();
+
+        $done = Inspection::query()
+            ->whereIn('partner_id', $partners->pluck('id'))
+            ->where('period', 'like', "{$year}-%")
+            ->get()
+            ->groupBy('partner_id')
+            ->map(fn ($items) => $items->keyBy('period'));
+
+        $rows = $partners->map(function (Partner $partner) use ($year, $done) {
+            $byPeriod = $done->get($partner->id, collect());
+            $months = $partner->monthStates($year, $byPeriod->all());
+
+            // Bulan yang dihitung: sudah lewat atau sedang berjalan dalam masa kontrak.
+            $counted = collect($months)->whereNotIn('state', [Partner::MONTH_OUTSIDE, Partner::MONTH_UPCOMING]);
+
+            return [
+                'partner' => $partner,
+                'months' => $months,
+                'inspections' => $byPeriod,
+                'done' => $counted->where('state', Partner::MONTH_DONE)->count(),
+                'due' => $counted->count(),
+            ];
+        });
+
+        return view('inspections.yearly', compact('years', 'year', 'rows'));
+    }
+
+    /**
+     * Rekap bulanan: mitra yang sudah dan belum diinspeksi pada suatu bulan.
+     */
+    public function monthly(Request $request)
+    {
+        $periods = $this->availablePeriods();
+
+        $period = $request->query('period');
+        if (! array_key_exists((string) $period, $periods)) {
+            $period = array_key_first($periods);
+        }
+
+        $partners = Partner::query()
+            ->eligibleForPeriod($period)
+            ->orderBy('partner_name')
+            ->orderBy('brand')
+            ->get();
+
+        $inspections = Inspection::where('period', $period)
+            ->whereIn('partner_id', $partners->pluck('id'))
+            ->get()
+            ->keyBy('partner_id');
+
+        $done = $partners->filter(fn ($p) => $inspections->has($p->id))->count();
+
+        return view('inspections.monthly', compact(
+            'periods', 'period', 'partners', 'inspections', 'done'
+        ));
     }
 
     /**
@@ -40,17 +150,49 @@ class InspectionController extends Controller
      */
     public function store(Request $request)
     {
+        $periods = $this->availablePeriods();
+
         $validated = $request->validate([
-            'partner_name' => ['required', 'string', 'max:255'],
-            'brand' => ['required', 'string', 'max:255'],
-            'room_code' => ['required', 'string', 'max:100'],
-            'category' => ['nullable', 'string', 'max:100'],
-            'location' => ['required', 'string', 'max:255'],
+            'partner_id' => ['required', 'integer', 'exists:partners,id'],
+            'period' => ['required', Rule::in(array_keys($periods))],
             'inspection_type' => ['required', 'string', 'max:100'],
             'inspector_name' => ['required', 'string', 'max:255'],
             'inspector_position' => ['nullable', 'string', 'max:255'],
-            'terminal' => ['required', 'in:International,Domestic'],
             'notes' => ['nullable', 'string'],
+        ], [
+            'partner_id.required' => 'Pilih mitra terlebih dahulu.',
+            'period.in' => 'Bulan inspeksi hanya boleh dalam 12 bulan terakhir (sampai bulan ini).',
+        ]);
+
+        $partner = Partner::findOrFail($validated['partner_id']);
+
+        if (! $partner->isEligibleForPeriod($validated['period'])) {
+            return back()->withInput()->withErrors([
+                'partner_id' => $partner->isArchived()
+                    ? 'Mitra ini sudah dinonaktifkan dan tidak bisa diinspeksi.'
+                    : 'Masa kontrak mitra ini tidak mencakup bulan inspeksi yang dipilih.',
+            ]);
+        }
+
+        $already = Inspection::where('partner_id', $partner->id)
+            ->where('period', $validated['period'])
+            ->first();
+
+        if ($already) {
+            return back()->withInput()->withErrors([
+                'partner_id' => "Mitra ini sudah diinspeksi pada bulan tersebut ({$already->inspection_number}).",
+            ]);
+        }
+
+        // Identitas gerai disalin dari master mitra (bukan diketik ulang) dan
+        // disimpan di inspeksi agar riwayat tetap utuh walau master berubah.
+        $validated = array_merge($validated, [
+            'partner_name' => $partner->partner_name,
+            'brand' => $partner->brand,
+            'room_code' => $partner->room_code,
+            'category' => $partner->category,
+            'location' => $partner->location,
+            'terminal' => $partner->terminal,
         ]);
 
         $inspectionDateTime = now();
@@ -74,7 +216,7 @@ class InspectionController extends Controller
                 ]
             ));
 
-            foreach (config('inspection_checklist', []) as $section) {
+            foreach (ChecklistTemplate::sections() as $section) {
                 foreach ($section['items'] as $index => $item) {
                     InspectionChecklistItem::create([
                         'inspection_id' => $inspection->id,
@@ -85,6 +227,7 @@ class InspectionController extends Controller
                         'status' => null,
                         'notes' => null,
                         'is_custom' => false,
+                        'is_addition' => (bool) ($item['addition'] ?? false),
                         'sort_order' => $index + 1,
                     ]);
                 }
@@ -144,7 +287,7 @@ class InspectionController extends Controller
             'photos',
         ]);
 
-        $checklist = config('inspection_checklist', []);
+        $checklist = ChecklistTemplate::sections();
 
         return view(
             'inspections.edit',
@@ -157,18 +300,27 @@ class InspectionController extends Controller
      */
     public function update(Request $request, Inspection $inspection)
     {
-        $validated = $request->validate([
-            'partner_name' => ['required', 'string', 'max:255'],
-            'brand' => ['required', 'string', 'max:255'],
-            'room_code' => ['required', 'string', 'max:100'],
-            'category' => ['nullable', 'string', 'max:100'],
-            'location' => ['required', 'string', 'max:255'],
+        $rules = [
             'inspection_type' => ['required', 'string', 'max:100'],
             'inspector_name' => ['required', 'string', 'max:255'],
             'inspector_position' => ['nullable', 'string', 'max:255'],
-            'terminal' => ['required', 'in:International,Domestic'],
             'notes' => ['nullable', 'string'],
-        ]);
+        ];
+
+        // Inspeksi yang terhubung ke master mitra: identitas gerai dikunci
+        // (berasal dari master). Inspeksi lama tanpa mitra masih bisa diedit.
+        if ($inspection->partner_id === null) {
+            $rules += [
+                'partner_name' => ['required', 'string', 'max:255'],
+                'brand' => ['required', 'string', 'max:255'],
+                'room_code' => ['required', 'string', 'max:100'],
+                'category' => ['nullable', 'string', 'max:100'],
+                'location' => ['required', 'string', 'max:255'],
+                'terminal' => ['required', 'in:International,Domestic'],
+            ];
+        }
+
+        $validated = $request->validate($rules);
 
         DB::transaction(function () use (
             $validated,
@@ -250,75 +402,6 @@ class InspectionController extends Controller
         return redirect()
             ->route('inspections.show', $inspection)
             ->with('success', 'Checklist inspeksi berhasil disimpan.');
-    }
-
-    /**
-     * Menambahkan kriteria checklist khusus.
-     */
-    public function addChecklistItem(
-        Request $request,
-        Inspection $inspection
-    ) {
-        $validated = $request->validate([
-            'section_code' => ['required', 'string', 'max:10'],
-            'code' => ['nullable', 'string', 'max:20'],
-            'criteria' => ['required', 'string', 'max:2000'],
-        ]);
-
-        $sections = collect(config('inspection_checklist', []));
-        $section = $sections->firstWhere(
-            'code',
-            $validated['section_code']
-        );
-
-        if (!$section) {
-            return back()
-                ->withInput()
-                ->withErrors([
-                    'section_code' => 'Bagian checklist tidak ditemukan.',
-                ]);
-        }
-
-        DB::transaction(function () use (
-            $validated,
-            $request,
-            $inspection,
-            $section
-        ) {
-            $lastSortOrder = InspectionChecklistItem::where(
-                'inspection_id',
-                $inspection->id
-            )
-                ->where('section_code', $validated['section_code'])
-                ->max('sort_order');
-
-            InspectionChecklistItem::create([
-                'inspection_id' => $inspection->id,
-                'section_code' => $validated['section_code'],
-                'section_name' => $section['name'],
-                'code' => $validated['code'] ?: null,
-                'criteria' => $validated['criteria'],
-                'status' => null,
-                'notes' => null,
-                'is_custom' => true,
-                'sort_order' => ($lastSortOrder ?? 0) + 1,
-            ]);
-
-            // Checklist baru belum diisi, sehingga status akan diperiksa ulang.
-            $this->syncInspectionStatus($inspection);
-
-            InspectionActivityLog::create([
-                'inspection_id' => $inspection->id,
-                'user_id' => $request->user()->id,
-                'activity' => 'checklist_item_added',
-                'description' => 'Menambahkan kriteria checklist pada bagian '
-                    . $section['name'] . '.',
-            ]);
-        });
-
-        return redirect()
-            ->route('inspections.show', $inspection)
-            ->with('success', 'Kriteria checklist berhasil ditambahkan.');
     }
 
     /**
@@ -693,7 +776,7 @@ class InspectionController extends Controller
  * Hasil checklist tidak_sesuai tetap dianggap sebagai
  * hasil pemeriksaan yang valid.
  */
-private function syncInspectionStatus(Inspection $inspection): void
+public function syncInspectionStatus(Inspection $inspection): void
 {
     $checklistItems = $inspection->checklistItems()->get();
 

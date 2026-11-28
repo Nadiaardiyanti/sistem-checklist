@@ -11,6 +11,8 @@ class Inspection extends Model
 {
     protected $fillable = [
         'inspection_number',
+        'partner_id',
+        'period',
         'partner_name',
         'brand',
         'room_code',
@@ -32,6 +34,11 @@ class Inspection extends Model
         return [
             'inspection_date' => 'date',
         ];
+    }
+
+    public function partner(): BelongsTo
+    {
+        return $this->belongsTo(Partner::class);
     }
 
     public function creator(): BelongsTo

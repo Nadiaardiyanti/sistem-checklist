@@ -17,6 +17,7 @@ class InspectionChecklistItem extends Model
         'status',
         'notes',
         'is_custom',
+        'is_addition',
         'sort_order',
     ];
 
@@ -24,6 +25,7 @@ class InspectionChecklistItem extends Model
     {
         return [
             'is_custom' => 'boolean',
+            'is_addition' => 'boolean',
             'sort_order' => 'integer',
         ];
     }

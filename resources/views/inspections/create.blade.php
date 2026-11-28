@@ -5,21 +5,36 @@
                 Buat Inspeksi Gerai
             </h2>
             <p class="mt-1 text-sm text-gray-500">
-                Lengkapi identitas gerai dan informasi pelaksanaan inspeksi.
+                Pilih mitra dan bulan inspeksi. Identitas gerai terisi otomatis dari data mitra.
             </p>
         </div>
     </x-slot>
 
+    @php
+        $input = 'w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]';
+        $label = 'mb-2 block text-sm font-medium text-gray-700';
+
+        $partnerData = $partners->mapWithKeys(fn ($p) => [
+            $p->id => [
+                'partner_name' => $p->partner_name,
+                'brand' => $p->brand,
+                'room_code' => $p->room_code,
+                'category' => $p->category ?: '-',
+                'location' => $p->location,
+                'terminal' => $p->terminal,
+                'contract' => $p->contract_start->format('d/m/Y') . ' – ' . $p->contract_end->format('d/m/Y'),
+                'status' => $p->statusLabel(),
+                'done' => $inspected[$p->id] ?? null,
+            ],
+        ]);
+    @endphp
+
     <div class="py-8">
-        <div class="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
+        <div class="mx-auto max-w-5xl space-y-6 px-4 sm:px-6 lg:px-8">
 
-            {{-- Pesan error validasi --}}
             @if ($errors->any())
-                <div class="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-                    <p class="font-semibold">
-                        Periksa kembali data berikut:
-                    </p>
-
+                <div class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                    <p class="font-semibold">Periksa kembali data berikut:</p>
                     <ul class="mt-2 list-inside list-disc">
                         @foreach ($errors->all() as $error)
                             <li>{{ $error }}</li>
@@ -28,325 +43,143 @@
                 </div>
             @endif
 
-            <form
-                action="{{ route('inspections.store') }}"
-                method="POST"
-                class="space-y-6"
-            >
-                @csrf
+            {{-- Pilih bulan: daftar mitra menyesuaikan masa kontrak pada bulan itu --}}
+            <form method="GET" action="{{ route('inspections.create') }}"
+                  class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+                <label for="period_select" class="{{ $label }}">Bulan Inspeksi</label>
+                <select id="period_select" name="period" onchange="this.form.submit()" class="{{ $input }} md:max-w-xs">
+                    @foreach ($periods as $value => $text)
+                        <option value="{{ $value }}" @selected($period === $value)>{{ $text }}</option>
+                    @endforeach
+                </select>
+                <noscript><button class="ml-2 rounded-lg bg-slate-800 px-3 py-2 text-sm text-white">Tampilkan</button></noscript>
+                <p class="mt-2 text-xs text-gray-500">
+                    Hanya mitra yang aktif (kontraknya mencakup bulan ini) yang muncul. Mitra yang kontraknya sudah berakhir hanya tersimpan sebagai riwayat.
+                </p>
+            </form>
 
-                {{-- INFORMASI GERAI --}}
+            <form action="{{ route('inspections.store') }}" method="POST" class="space-y-6"
+                  x-data="{ partners: @js($partnerData), selected: '{{ old('partner_id') }}' }">
+                @csrf
+                <input type="hidden" name="period" value="{{ $period }}">
+
+                {{-- MITRA --}}
                 <div class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
                     <div class="border-b border-gray-200 bg-[#17365D] px-6 py-4">
-                        <h3 class="font-semibold text-white">
-                            1. Informasi Gerai
-                        </h3>
-                        <p class="mt-1 text-sm text-blue-100">
-                            Masukkan identitas mitra dan lokasi gerai.
-                        </p>
+                        <h3 class="font-semibold text-white">1. Mitra</h3>
+                        <p class="mt-1 text-sm text-blue-100">Pilih dari daftar mitra. Data gerai tidak perlu diketik ulang.</p>
                     </div>
 
-                    <div class="grid grid-cols-1 gap-5 p-6 md:grid-cols-2">
-
-                        {{-- Nama Mitra --}}
+                    <div class="space-y-5 p-6">
                         <div>
-                            <label
-                                for="partner_name"
-                                class="mb-2 block text-sm font-medium text-gray-700"
-                            >
-                                Nama Mitra / PT <span class="text-red-500">*</span>
-                            </label>
+                            <label for="partner_id" class="{{ $label }}">Mitra <span class="text-red-500">*</span></label>
+                            <select id="partner_id" name="partner_id" required x-model="selected" class="{{ $input }}">
+                                <option value="">Pilih mitra</option>
+                                @foreach ($partners as $p)
+                                    <option value="{{ $p->id }}" @disabled(isset($inspected[$p->id]))>
+                                        {{ $p->partner_name }} — {{ $p->brand }} ({{ $p->room_code }})
+                                        @if (isset($inspected[$p->id])) · sudah diinspeksi @endif
+                                    </option>
+                                @endforeach
+                            </select>
 
-                            <input
-                                type="text"
-                                id="partner_name"
-                                name="partner_name"
-                                value="{{ old('partner_name') }}"
-                                placeholder="Contoh: PT Nama Mitra"
-                                required
-                                maxlength="255"
-                                class="w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]"
-                            >
+                            @if ($partners->isEmpty())
+                                <p class="mt-2 text-sm text-red-600">
+                                    Belum ada mitra aktif pada bulan ini.
+                                    @if (auth()->user()->isAdmin())
+                                        <a href="{{ route('partners.create') }}" class="font-semibold underline">Tambah mitra</a>.
+                                    @else
+                                        Minta Admin menambahkan mitra.
+                                    @endif
+                                </p>
+                            @endif
                         </div>
 
-                        {{-- Brand --}}
-                        <div>
-                            <label
-                                for="brand"
-                                class="mb-2 block text-sm font-medium text-gray-700"
-                            >
-                                Brand <span class="text-red-500">*</span>
-                            </label>
-
-                            <input
-                                type="text"
-                                id="brand"
-                                name="brand"
-                                value="{{ old('brand') }}"
-                                placeholder="Contoh: Nama Brand"
-                                required
-                                maxlength="255"
-                                class="w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]"
-                            >
+                        {{-- Pratinjau identitas gerai (hanya baca) --}}
+                        <div x-show="selected && partners[selected]" x-cloak
+                             class="grid gap-4 rounded-lg bg-slate-50 p-4 text-sm md:grid-cols-2">
+                            <div><span class="text-slate-500">Nama Mitra</span><p class="font-medium" x-text="partners[selected]?.partner_name"></p></div>
+                            <div><span class="text-slate-500">Brand</span><p class="font-medium" x-text="partners[selected]?.brand"></p></div>
+                            <div><span class="text-slate-500">Kode Ruangan</span><p class="font-medium" x-text="partners[selected]?.room_code"></p></div>
+                            <div><span class="text-slate-500">Kategori</span><p class="font-medium" x-text="partners[selected]?.category"></p></div>
+                            <div><span class="text-slate-500">Terminal</span><p class="font-medium" x-text="partners[selected]?.terminal"></p></div>
+                            <div><span class="text-slate-500">Lokasi</span><p class="font-medium" x-text="partners[selected]?.location"></p></div>
+                            <div class="md:col-span-2">
+                                <span class="text-slate-500">Masa kontrak</span>
+                                <p class="font-medium">
+                                    <span x-text="partners[selected]?.contract"></span>
+                                    (<span x-text="partners[selected]?.status"></span>)
+                                </p>
+                            </div>
                         </div>
-
-                        {{-- Kode Ruangan --}}
-                        <div>
-                            <label
-                                for="room_code"
-                                class="mb-2 block text-sm font-medium text-gray-700"
-                            >
-                                Kode Ruangan <span class="text-red-500">*</span>
-                            </label>
-
-                            <input
-                                type="text"
-                                id="room_code"
-                                name="room_code"
-                                value="{{ old('room_code') }}"
-                                placeholder="Masukkan kode ruangan"
-                                required
-                                maxlength="100"
-                                class="w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]"
-                            >
-                        </div>
-
-                        {{-- Kategori --}}
-                        <div>
-                            <label
-                                for="category"
-                                class="mb-2 block text-sm font-medium text-gray-700"
-                            >
-                                Kategori
-                            </label>
-
-                            <input
-                                type="text"
-                                id="category"
-                                name="category"
-                                value="{{ old('category') }}"
-                                placeholder="Masukkan kategori gerai"
-                                maxlength="100"
-                                class="w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]"
-                            >
-                        </div>
-
-                        {{-- Lokasi --}}
-                        <div class="md:col-span-2">
-                            <label
-                                for="location"
-                                class="mb-2 block text-sm font-medium text-gray-700"
-                            >
-                                Lokasi Gerai <span class="text-red-500">*</span>
-                            </label>
-
-                            <input
-                                type="text"
-                                id="location"
-                                name="location"
-                                value="{{ old('location') }}"
-                                placeholder="Contoh: Area keberangkatan, lantai 2"
-                                required
-                                maxlength="255"
-                                class="w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]"
-                            >
-                        </div>
-
                     </div>
                 </div>
 
                 {{-- INFORMASI INSPEKSI --}}
                 <div class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
                     <div class="border-b border-gray-200 bg-[#17365D] px-6 py-4">
-                        <h3 class="font-semibold text-white">
-                            2. Informasi Inspeksi
-                        </h3>
-                        <p class="mt-1 text-sm text-blue-100">
-                            Lengkapi jadwal dan petugas yang melakukan inspeksi.
-                        </p>
+                        <h3 class="font-semibold text-white">2. Informasi Inspeksi</h3>
+                        <p class="mt-1 text-sm text-blue-100">Checklist 10 bagian akan terbentuk otomatis. Tinggal dinilai.</p>
                     </div>
 
                     <div class="grid grid-cols-1 gap-5 p-6 md:grid-cols-2">
-
-                        {{-- Jenis Inspeksi --}}
                         <div>
-                            <label
-                                for="inspection_type"
-                                class="mb-2 block text-sm font-medium text-gray-700"
-                            >
-                                Jenis Inspeksi <span class="text-red-500">*</span>
-                            </label>
-
-                            <input
-                                type="text"
-                                id="inspection_type"
-                                name="inspection_type"
-                                value="{{ old('inspection_type') }}"
-                                placeholder="Masukkan jenis inspeksi"
-                                required
-                                maxlength="100"
-                                class="w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]"
-                            >
+                            <label for="inspection_type" class="{{ $label }}">Jenis Inspeksi <span class="text-red-500">*</span></label>
+                            <input type="text" id="inspection_type" name="inspection_type" required maxlength="100"
+                                   value="{{ old('inspection_type', 'Inspeksi Rutin Bulanan') }}" class="{{ $input }}">
                         </div>
 
-                        {{-- Terminal --}}
                         <div>
-                            <label
-                                for="terminal"
-                                class="mb-2 block text-sm font-medium text-gray-700"
-                            >
-                                Terminal <span class="text-red-500">*</span>
-                            </label>
-
-                            <select
-                                id="terminal"
-                                name="terminal"
-                                required
-                                class="w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]"
-                            >
-                                <option value="">Pilih terminal</option>
-
-                                <option
-                                    value="International"
-                                    @selected(old('terminal') === 'International')
-                                >
-                                    International
-                                </option>
-
-                                <option
-                                    value="Domestic"
-                                    @selected(old('terminal') === 'Domestic')
-                                >
-                                    Domestic
-                                </option>
-                            </select>
+                            <label class="{{ $label }}">Bulan Inspeksi</label>
+                            <input type="text" value="{{ $periods[$period] }}" readonly
+                                   class="w-full rounded-lg border-gray-300 bg-gray-100 text-sm text-gray-600 shadow-sm">
                         </div>
 
-                        {{-- Tanggal Inspeksi --}}
                         <div>
-                            <label
-                                for="inspection_date_display"
-                                class="mb-2 block text-sm font-medium text-gray-700"
-                            >
-                                Tanggal Inspeksi
-                            </label>
-
-                            <input
-                                type="text"
-                                id="inspection_date_display"
-                                value="{{ now()->format('d/m/Y') }}"
-                                readonly
-                                class="w-full rounded-lg border-gray-300 bg-gray-100 text-sm text-gray-600 shadow-sm"
-                            >
+                            <label class="{{ $label }}">Tanggal Inspeksi</label>
+                            <input type="text" value="{{ now()->format('d/m/Y') }}" readonly
+                                   class="w-full rounded-lg border-gray-300 bg-gray-100 text-sm text-gray-600 shadow-sm">
                         </div>
 
-                        {{-- Waktu Inspeksi --}}
                         <div>
-                            <label
-                                for="inspection_time_display"
-                                class="mb-2 block text-sm font-medium text-gray-700"
-                            >
-                                Waktu Inspeksi
-                            </label>
-
-                            <input
-                                type="text"
-                                id="inspection_time_display"
-                                value="{{ now()->format('H:i') }}"
-                                readonly
-                                class="w-full rounded-lg border-gray-300 bg-gray-100 text-sm text-gray-600 shadow-sm"
-                            >
+                            <label class="{{ $label }}">Waktu Inspeksi</label>
+                            <input type="text" value="{{ now()->format('H:i') }}" readonly
+                                   class="w-full rounded-lg border-gray-300 bg-gray-100 text-sm text-gray-600 shadow-sm">
                         </div>
 
-                        {{-- Nama Inspektor --}}
                         <div>
-                            <label
-                                for="inspector_name"
-                                class="mb-2 block text-sm font-medium text-gray-700"
-                            >
-                                Nama Inspektor <span class="text-red-500">*</span>
-                            </label>
-
-                            <input
-                                type="text"
-                                name="inspector_name"
-                                id="inspector_name"
-                                value="{{ old('inspector_name') }}"
-                                placeholder="Masukkan nama inspektor"
-                                required
-                                class="w-full rounded-lg border-gray-300 text-sm shadow-sm placeholder:text-gray-400 focus:border-[#17365D] focus:ring-[#17365D]"
-                            >
-
-                            @error('inspector_name')
-                                <p class="mt-1 text-sm text-red-600">
-                                    {{ $message }}
-                                </p>
-                            @enderror
+                            <label for="inspector_name" class="{{ $label }}">Nama Inspektor <span class="text-red-500">*</span></label>
+                            <input type="text" id="inspector_name" name="inspector_name" required maxlength="255"
+                                   value="{{ old('inspector_name', auth()->user()->name) }}" class="{{ $input }}">
+                            <p class="mt-1 text-xs text-gray-500">Terisi dari akun Anda. Ubah bila perlu.</p>
                         </div>
 
-                        {{-- Jabatan Inspektor --}}
                         <div>
-                            <label
-                                for="inspector_position"
-                                class="mb-2 block text-sm font-medium text-gray-700"
-                            >
-                                Jabatan Petugas
-                            </label>
-
-                            <input
-                                type="text"
-                                id="inspector_position"
-                                name="inspector_position"
-                                value="{{ old('inspector_position') }}"
-                                placeholder="Masukkan jabatan petugas"
-                                maxlength="255"
-                                class="w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]"
-                            >
+                            <label for="inspector_position" class="{{ $label }}">Jabatan Petugas</label>
+                            <input type="text" id="inspector_position" name="inspector_position" maxlength="255"
+                                   value="{{ old('inspector_position') }}" class="{{ $input }}">
                         </div>
 
-                        {{-- Catatan --}}
                         <div class="md:col-span-2">
-                            <label
-                                for="notes"
-                                class="mb-2 block text-sm font-medium text-gray-700"
-                            >
-                                Catatan Umum
-                            </label>
-
-                            <textarea
-                                id="notes"
-                                name="notes"
-                                rows="3"
-                                placeholder="Tambahkan catatan jika diperlukan..."
-                                class="w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]"
-                            >{{ old('notes') }}</textarea>
+                            <label for="notes" class="{{ $label }}">Catatan Umum</label>
+                            <textarea id="notes" name="notes" rows="3" class="{{ $input }}">{{ old('notes') }}</textarea>
                         </div>
-
                     </div>
                 </div>
 
-                {{-- ACTION BUTTONS --}}
                 <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                    <a
-                        href="{{ route('inspections.index') }}"
-                        class="inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-50"
-                    >
+                    <a href="{{ route('inspections.index') }}"
+                       class="inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-50">
                         Batal
                     </a>
 
-                    <button
-                        type="submit"
-                        class="inline-flex items-center justify-center rounded-lg bg-[#17365D] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#102844] focus:outline-none focus:ring-2 focus:ring-[#17365D] focus:ring-offset-2"
-                    >
-                        Simpan Inspeksi
+                    <button type="submit"
+                            class="inline-flex items-center justify-center rounded-lg bg-[#17365D] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#102844] focus:outline-none focus:ring-2 focus:ring-[#17365D] focus:ring-offset-2">
+                        Mulai Inspeksi
                     </button>
                 </div>
 
-                <p class="text-right text-xs text-gray-500">
-                    <span class="text-red-500">*</span>
-                    Wajib diisi
-                </p>
-
+                <p class="text-right text-xs text-gray-500"><span class="text-red-500">*</span> Wajib diisi</p>
             </form>
         </div>
     </div>

@@ -26,6 +26,18 @@ class SecurityEvent extends Model
         'etl_run'       => 'Proses ETL dijalankan',
         'role_changed'  => 'Peran pengguna diubah',
         'user_created'  => 'Akun pengguna dibuat',
+        'partner_imported' => 'Mitra diimpor dari CSV',
+        'partner_created'  => 'Mitra ditambahkan',
+        'partner_updated'  => 'Data mitra diubah',
+        'partner_archived' => 'Mitra dinonaktifkan',
+        'partner_restored' => 'Mitra diaktifkan kembali',
+        'partner_deleted'  => 'Mitra dihapus permanen',
+        'checklist_approved' => 'Usulan checklist disetujui',
+        'checklist_rejected' => 'Usulan checklist ditolak',
+        'checklist_item_deleted' => 'Kriteria tambahan dihapus dari inspeksi',
+        'checklist_section_deleted' => 'Bagian checklist dihapus',
+        'checklist_restored' => 'Kriteria/bagian dipulihkan ke template',
+        'checklist_template_deleted' => 'Kriteria tambahan dihapus dari template',
     ];
 
     /**

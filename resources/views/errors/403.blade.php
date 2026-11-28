@@ -1,0 +1,9 @@
+@auth
+    <x-app-layout>
+        @include('errors._403_body')
+    </x-app-layout>
+@else
+    <x-guest-layout>
+        @include('errors._403_body')
+    </x-guest-layout>
+@endauth

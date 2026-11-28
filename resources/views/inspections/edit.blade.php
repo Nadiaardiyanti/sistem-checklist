@@ -56,6 +56,13 @@
 
                     <div class="grid grid-cols-1 gap-5 p-6 md:grid-cols-2">
 
+                        @if ($inspection->partner_id)
+                            <p class="rounded-lg bg-slate-50 p-3 text-sm text-slate-600 md:col-span-2">
+                                Identitas gerai berasal dari data mitra dan tidak dapat diubah di sini.
+                                Perubahan dilakukan Admin pada menu Mitra.
+                            </p>
+                        @endif
+
                         {{-- Nama Mitra --}}
                         <div>
                             <label for="partner_name" class="mb-2 block text-sm font-medium text-gray-700">
@@ -66,6 +73,7 @@
                                 type="text"
                                 id="partner_name"
                                 name="partner_name"
+                                @if ($inspection->partner_id) readonly @endif
                                 value="{{ old('partner_name', $inspection->partner_name) }}"
                                 placeholder="Contoh: PT Nama Mitra"
                                 required
@@ -88,6 +96,7 @@
                                 type="text"
                                 id="brand"
                                 name="brand"
+                                @if ($inspection->partner_id) readonly @endif
                                 value="{{ old('brand', $inspection->brand) }}"
                                 placeholder="Contoh: Nama Brand"
                                 required
@@ -110,6 +119,7 @@
                                 type="text"
                                 id="room_code"
                                 name="room_code"
+                                @if ($inspection->partner_id) readonly @endif
                                 value="{{ old('room_code', $inspection->room_code) }}"
                                 placeholder="Masukkan kode ruangan"
                                 required
@@ -132,6 +142,7 @@
                                 type="text"
                                 id="category"
                                 name="category"
+                                @if ($inspection->partner_id) readonly @endif
                                 value="{{ old('category', $inspection->category) }}"
                                 placeholder="Masukkan kategori gerai"
                                 maxlength="100"
@@ -153,6 +164,7 @@
                                 type="text"
                                 id="location"
                                 name="location"
+                                @if ($inspection->partner_id) readonly @endif
                                 value="{{ old('location', $inspection->location) }}"
                                 placeholder="Contoh: Area keberangkatan, lantai 2"
                                 required
@@ -212,6 +224,7 @@
                             <select
                                 id="terminal"
                                 name="terminal"
+                                @if ($inspection->partner_id) disabled @endif
                                 required
                                 class="w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]"
                             >

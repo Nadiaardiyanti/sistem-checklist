@@ -314,33 +314,63 @@
                 </div>
             </section>
 
-            {{-- Form Tambah Kriteria Checklist --}}
-            <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            {{-- Usulan Tambahan Checklist (perlu persetujuan Admin) --}}
+            @php
+                $templateSections = \App\Services\ChecklistTemplate::sections();
+                $myProposals = \App\Models\ChecklistProposal::where('inspection_id', $inspection->id)
+                    ->latest('id')
+                    ->limit(5)
+                    ->get();
+                $proposalType = old('type', 'criteria');
+            @endphp
+
+            <section x-data="{ type: '{{ $proposalType }}' }"
+                     class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div class="border-b border-slate-100 px-6 py-5">
                     <h3 class="text-base font-bold text-slate-800">
-                        Tambah Kriteria Checklist
+                        Usulkan Tambahan Checklist
                     </h3>
                     <p class="mt-1 text-sm text-slate-500">
-                        Tambahkan kriteria pemeriksaan khusus sesuai kebutuhan inspeksi gerai.
+                        @if (auth()->user()->isAdmin())
+                            Sebagai Admin, usulan Anda langsung masuk ke template checklist.
+                        @else
+                            Kriteria atau bagian baru tidak langsung ditambahkan. Usulan dikirim ke Admin dan baru muncul di checklist setelah disetujui.
+                        @endif
                     </p>
                 </div>
 
-                <form action="{{ route('inspections.checklist-items.store', $inspection) }}"
+                <form action="{{ route('inspections.checklist-proposals.store', $inspection) }}"
                       method="POST"
                       class="space-y-5 p-6">
                     @csrf
 
-                    <div>
-                        <label for="new_section_code"
+                    <input type="hidden" name="type" :value="type">
+
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" @click="type = 'criteria'"
+                                :class="type === 'criteria' ? 'bg-[#17365D] text-white' : 'bg-slate-100 text-slate-700'"
+                                class="rounded-lg px-4 py-2 text-sm font-semibold transition">
+                            Tambah kriteria
+                        </button>
+                        <button type="button" @click="type = 'section'"
+                                :class="type === 'section' ? 'bg-[#17365D] text-white' : 'bg-slate-100 text-slate-700'"
+                                class="rounded-lg px-4 py-2 text-sm font-semibold transition">
+                            Tambah bagian (kategori) baru
+                        </button>
+                    </div>
+
+                    {{-- Kriteria pada bagian yang sudah ada --}}
+                    <div x-show="type === 'criteria'">
+                        <label for="prop_section_select"
                                class="mb-2 block text-sm font-medium text-slate-700">
                             Bagian Checklist
                         </label>
 
-                        <select name="section_code"
-                                id="new_section_code"
-                                required
+                        <select id="prop_section_select"
+                                :name="type === 'criteria' ? 'section_code' : ''"
+                                :disabled="type !== 'criteria'"
                                 class="w-full rounded-lg border-slate-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]">
-                            @foreach (config('inspection_checklist', []) as $section)
+                            @foreach ($templateSections as $section)
                                 <option value="{{ $section['code'] }}"
                                     @selected(old('section_code') == $section['code'])>
                                     Bagian {{ $section['code'] }} — {{ $section['name'] }}
@@ -349,48 +379,92 @@
                         </select>
                     </div>
 
-                    <div>
-                        <label for="new_code"
-                               class="mb-2 block text-sm font-medium text-slate-700">
-                            Kode Kriteria
-                            <span class="font-normal text-slate-400">(opsional)</span>
-                        </label>
+                    {{-- Bagian baru --}}
+                    <div x-show="type === 'section'" x-cloak class="grid gap-5 md:grid-cols-3">
+                        <div>
+                            <label for="prop_section_code"
+                                   class="mb-2 block text-sm font-medium text-slate-700">
+                                Kode Bagian Baru
+                            </label>
+                            <input type="text" id="prop_section_code"
+                                   :name="type === 'section' ? 'section_code' : ''"
+                                   :disabled="type !== 'section'"
+                                   value="{{ old('type') === 'section' ? old('section_code') : '' }}"
+                                   maxlength="10"
+                                   placeholder="Contoh: L"
+                                   class="w-full rounded-lg border-slate-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]">
+                        </div>
 
-                        <input type="text"
-                               name="code"
-                               id="new_code"
-                               value="{{ old('code') }}"
-                               maxlength="20"
-                               placeholder="Contoh: A4 atau C16"
-                               class="w-full rounded-lg border-slate-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]">
-
-                        <p class="mt-1 text-xs text-slate-500">
-                            Isi kode sendiri jika diperlukan. Boleh dikosongkan.
-                        </p>
+                        <div class="md:col-span-2">
+                            <label for="prop_section_name"
+                                   class="mb-2 block text-sm font-medium text-slate-700">
+                                Nama Bagian Baru
+                            </label>
+                            <input type="text" id="prop_section_name" name="section_name"
+                                   :disabled="type !== 'section'"
+                                   value="{{ old('section_name') }}"
+                                   maxlength="255"
+                                   placeholder="Contoh: KEAMANAN DATA PELANGGAN"
+                                   class="w-full rounded-lg border-slate-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]">
+                        </div>
                     </div>
 
                     <div>
-                        <label for="new_criteria"
+                        <label for="prop_criteria"
                                class="mb-2 block text-sm font-medium text-slate-700">
-                            Kriteria Pemeriksaan
+                            <span x-text="type === 'section' ? 'Kriteria pertama pada bagian baru' : 'Kriteria Pemeriksaan'"></span>
                         </label>
 
                         <textarea name="criteria"
-                                  id="new_criteria"
+                                  id="prop_criteria"
                                   rows="3"
                                   required
                                   maxlength="2000"
-                                  placeholder="Tuliskan kriteria pemeriksaan yang ingin ditambahkan..."
+                                  placeholder="Tuliskan kriteria pemeriksaan yang diusulkan..."
                                   class="w-full rounded-lg border-slate-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]">{{ old('criteria') }}</textarea>
+                    </div>
+
+                    <div>
+                        <label for="prop_reason"
+                               class="mb-2 block text-sm font-medium text-slate-700">
+                            Alasan usulan
+                            <span class="font-normal text-slate-400">(opsional)</span>
+                        </label>
+                        <input type="text" id="prop_reason" name="reason"
+                               value="{{ old('reason') }}"
+                               maxlength="1000"
+                               placeholder="Contoh: ditemukan di lapangan, belum ada di checklist"
+                               class="w-full rounded-lg border-slate-300 text-sm shadow-sm focus:border-[#17365D] focus:ring-[#17365D]">
                     </div>
 
                     <div class="flex justify-end">
                         <button type="submit"
                                 class="inline-flex items-center rounded-lg bg-[#17365D] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#28558A] focus:outline-none focus:ring-2 focus:ring-[#17365D] focus:ring-offset-2">
-                            + Tambah Kriteria
+                            {{ auth()->user()->isAdmin() ? 'Tambahkan' : 'Kirim Usulan' }}
                         </button>
                     </div>
                 </form>
+
+                @if ($myProposals->isNotEmpty())
+                    <div class="border-t border-slate-100 px-6 py-4">
+                        <p class="mb-2 text-sm font-semibold text-slate-700">Usulan untuk inspeksi ini</p>
+                        <ul class="space-y-2 text-sm">
+                            @foreach ($myProposals as $proposal)
+                                <li class="flex flex-wrap items-start gap-2">
+                                    <span class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset {{ \App\Models\ChecklistProposal::STATUS_BADGES[$proposal->status] }}">
+                                        {{ \App\Models\ChecklistProposal::STATUS_LABELS[$proposal->status] }}
+                                    </span>
+                                    <span class="text-slate-700">
+                                        Bagian {{ $proposal->section_code }}: {{ \Illuminate\Support\Str::limit($proposal->criteria, 120) }}
+                                    </span>
+                                    @if ($proposal->status === 'ditolak' && $proposal->decision_note)
+                                        <span class="text-xs text-red-600">Alasan: {{ $proposal->decision_note }}</span>
+                                    @endif
+                                </li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
             </section>
 
             {{-- Form Simpan Checklist --}}
@@ -417,7 +491,7 @@
                     </button>
                 </div>
 
-                @foreach (config('inspection_checklist', []) as $section)
+                @foreach (\App\Services\ChecklistTemplate::sections() as $section)
                     @php
                         $sectionItems = $checklistItems
                             ->where('section_code', $section['code'])
@@ -448,6 +522,23 @@
                             <span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset {{ $sectionItems->count() > 0 && $sectionDone === $sectionItems->count() ? 'bg-emerald-50 text-emerald-700 ring-emerald-600/20' : 'bg-white text-slate-600 ring-slate-200' }}">
                                 {{ $sectionDone }}/{{ $sectionItems->count() }} diperiksa
                             </span>
+
+                            @if (auth()->user()->isAdmin() && $sectionItems->isNotEmpty())
+                                <div class="flex shrink-0 flex-wrap gap-2">
+                                    <button type="submit" form="hapus-bagian" name="scope" value="inspection"
+                                            formaction="{{ route('inspections.checklist-sections.destroy', [$inspection, $section['code']]) }}"
+                                            onclick="return confirm('Hapus SELURUH bagian {{ $section['code'] }} ({{ $sectionItems->count() }} kriteria) dari inspeksi ini saja?')"
+                                            class="rounded-md border border-rose-300 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50">
+                                        Hapus bagian ini
+                                    </button>
+                                    <button type="submit" form="hapus-bagian" name="scope" value="template"
+                                            formaction="{{ route('inspections.checklist-sections.destroy', [$inspection, $section['code']]) }}"
+                                            onclick="return confirm('Hapus bagian {{ $section['code'] }} dari TEMPLATE juga? Inspeksi baru tidak akan memuatnya lagi. Inspeksi lama tetap utuh.')"
+                                            class="rounded-md border border-rose-300 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100">
+                                        Hapus dari template
+                                    </button>
+                                </div>
+                            @endif
                         </div>
 
                         <div class="divide-y divide-slate-100">
@@ -471,6 +562,8 @@
                                                         Kriteria Tambahan
                                                     </span>
                                                 @endif
+
+                                                @include('inspections._addition_controls')
                                             </div>
                                         </div>
 
@@ -533,7 +626,7 @@
 
                 {{-- Kriteria Tambahan di Bagian yang Tidak Terdaftar pada Konfigurasi --}}
                 @php
-                    $configuredSectionCodes = collect(config('inspection_checklist', []))
+                    $configuredSectionCodes = collect(\App\Services\ChecklistTemplate::sections())
                         ->pluck('code');
 
                     $unconfiguredItems = $checklistItems
@@ -544,7 +637,7 @@
                     <section class="mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                         <div class="border-b border-slate-200 bg-slate-50 px-5 py-4">
                             <h3 class="font-bold text-slate-800">
-                                Kriteria Tambahan Lainnya
+                                Bagian Lain pada Inspeksi Ini
                             </h3>
                         </div>
 
@@ -562,6 +655,8 @@
                                             <p class="mt-2 text-sm leading-6 text-slate-800">
                                                 {{ $item->criteria }}
                                             </p>
+
+                                            <div class="mt-2">@include('inspections._addition_controls')</div>
                                         </div>
 
                                         <div class="lg:col-span-4">
@@ -1307,4 +1402,14 @@
             @endif
 
     </div>
+    @if (auth()->user()->isAdmin())
+        <form id="hapus-kriteria" method="POST" action="#" class="hidden">
+            @csrf
+            @method('DELETE')
+        </form>
+        <form id="hapus-bagian" method="POST" action="#" class="hidden">
+            @csrf
+            @method('DELETE')
+        </form>
+    @endif
 </x-app-layout>
